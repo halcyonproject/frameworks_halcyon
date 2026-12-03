@@ -1,5 +1,6 @@
 package org.hlcyn.ui.components
 
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,6 +55,7 @@ fun HalcyonFloatingBottomBar(
 ) {
     val barState = remember { HalcyonBottomBarState() }
     val currentBlurTarget = LocalBlurTarget.current
+    val composeView = LocalView.current
     // surfaceContainerHigh at ~50% alpha for a readable frosted-glass overlay
     val overlayColor = MaterialTheme.colorScheme.surfaceContainerHigh
         .copy(alpha = 0.5f)
@@ -83,6 +86,7 @@ fun HalcyonFloatingBottomBar(
                     },
                     update = { blurView ->
                         val target = blurTarget ?: currentBlurTarget
+                            ?: findBlurTarget(composeView.rootView, blurView)
                         if (target != null) {
                             // Defer setupWith() via post so it runs after Compose's current
                             // layout pass. Calling it synchronously here causes BlurView's
@@ -200,5 +204,27 @@ fun RowScope.HalcyonFloatingBottomBarItem(
             modifier = Modifier.size(dimensionResource(R.dimen.nest_bottom_bar_icon_size))
         )
     }
+}
+
+private fun findBlurTarget(root: View, excludeDescendant: View): BlurTarget? {
+    if (root is BlurTarget && !isAncestor(root, excludeDescendant)) {
+        return root
+    }
+    if (root is ViewGroup) {
+        for (i in 0 until root.childCount) {
+            val found = findBlurTarget(root.getChildAt(i), excludeDescendant)
+            if (found != null) return found
+        }
+    }
+    return null
+}
+
+private fun isAncestor(potentialAncestor: View, view: View): Boolean {
+    var parent = view.parent
+    while (parent != null) {
+        if (parent === potentialAncestor) return true
+        parent = parent.parent
+    }
+    return false
 }
 
