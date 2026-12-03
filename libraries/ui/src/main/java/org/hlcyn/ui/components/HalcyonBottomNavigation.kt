@@ -20,10 +20,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
+import eightbitlab.com.blurview.BlurTarget
 import eightbitlab.com.blurview.BlurView
 import org.hlcyn.ui.R
 import kotlin.math.roundToInt
@@ -41,16 +41,18 @@ private class HalcyonBottomBarState {
 }
 
 private val LocalHalcyonBottomBarState = compositionLocalOf<HalcyonBottomBarState?> { null }
+val LocalBlurTarget = compositionLocalOf<BlurTarget?> { null }
 
 private const val BLUR_RADIUS = 20f
 
 @Composable
 fun HalcyonFloatingBottomBar(
     modifier: Modifier = Modifier,
+    blurTarget: BlurTarget? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val barState = remember { HalcyonBottomBarState() }
-    val composeView = LocalView.current
+    val currentBlurTarget = LocalBlurTarget.current
     // surfaceContainerHigh at ~50% alpha for a readable frosted-glass overlay
     val overlayColor = MaterialTheme.colorScheme.surfaceContainerHigh
         .copy(alpha = 0.5f)
@@ -80,16 +82,20 @@ fun HalcyonFloatingBottomBar(
                         }
                     },
                     update = { blurView ->
-                        val rootView = composeView.rootView as ViewGroup
-                        // Defer setupWith() via post so it runs after Compose's current
-                        // layout pass. Calling it synchronously here causes BlurView's
-                        // PreDrawBlurController.init() to invoke DecorView.draw() while
-                        // Compose's measureAndLayout is still on the stack, crashing with
-                        // "performMeasureAndLayout called during measure layout".
-                        blurView.post {
-                            blurView.setupWith(rootView)
-                                .setBlurRadius(BLUR_RADIUS)
-                                .setOverlayColor(overlayColor)
+                        val target = blurTarget ?: currentBlurTarget
+                        if (target != null) {
+                            // Defer setupWith() via post so it runs after Compose's current
+                            // layout pass. Calling it synchronously here causes BlurView's
+                            // PreDrawBlurController.init() to invoke DecorView.draw() while
+                            // Compose's measureAndLayout is still on the stack, crashing with
+                            // "performMeasureAndLayout called during measure layout".
+                            blurView.post {
+                                blurView.setupWith(target)
+                                    .setBlurRadius(BLUR_RADIUS)
+                                    .setOverlayColor(overlayColor)
+                            }
+                        } else {
+                            blurView.setBackgroundColor(overlayColor)
                         }
                     },
                     modifier = Modifier.matchParentSize()
