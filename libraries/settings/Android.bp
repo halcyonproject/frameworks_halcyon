@@ -1,0 +1,23 @@
+//
+// SPDX-FileCopyrightText: Halcyon Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+android_library {
+    name: "HalcyonSettingsLib",
+    srcs: ["src/main/java/**/*.kt"],
+    manifest: "AndroidManifest.xml",
+    use_resource_processor: true,
+    static_libs: [
+        "HalcyonUILib",
+        "SpaLib",
+        "androidx.compose.ui_ui",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.animation_animation",
+        "androidx.compose.material_material-icons-extended",
+    ],
+    sdk_version: "current",
+    kotlincflags: ["-Xjvm-default=all"],
+}
