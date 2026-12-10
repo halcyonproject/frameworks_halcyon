@@ -1,5 +1,21 @@
+/*
+ * Copyright (C) 2026 Halcyon Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License
+ */
 package org.hlcyn.ui.components
 
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -24,6 +40,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
+import eightbitlab.com.blurview.BlurTarget
 import eightbitlab.com.blurview.BlurView
 import org.hlcyn.ui.R
 import kotlin.math.roundToInt
@@ -40,16 +57,26 @@ private class HalcyonBottomBarState {
     }
 }
 
+private class BlurSetupHolder {
+    var scheduledTarget: BlurTarget? = null
+    var configuredTarget: BlurTarget? = null
+    var overlayColor: Int? = null
+}
+
 private val LocalHalcyonBottomBarState = compositionLocalOf<HalcyonBottomBarState?> { null }
+val LocalBlurTarget = compositionLocalOf<BlurTarget?> { null }
 
 private const val BLUR_RADIUS = 20f
 
 @Composable
 fun HalcyonFloatingBottomBar(
     modifier: Modifier = Modifier,
+    blurTarget: BlurTarget? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val barState = remember { HalcyonBottomBarState() }
+    val blurHolder = remember { BlurSetupHolder() }
+    val currentBlurTarget = LocalBlurTarget.current
     val composeView = LocalView.current
     // surfaceContainerHigh at ~50% alpha for a readable frosted-glass overlay
     val overlayColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -80,17 +107,46 @@ fun HalcyonFloatingBottomBar(
                         }
                     },
                     update = { blurView ->
-                        val rootView = composeView.rootView as ViewGroup
-                        // Defer setupWith() via post so it runs after Compose's current
-                        // layout pass. Calling it synchronously here causes BlurView's
-                        // PreDrawBlurController.init() to invoke DecorView.draw() while
-                        // Compose's measureAndLayout is still on the stack, crashing with
-                        // "performMeasureAndLayout called during measure layout".
-                        blurView.post {
-                            blurView.setupWith(rootView)
-                                .setBlurRadius(BLUR_RADIUS)
-                                .setOverlayColor(overlayColor)
+                        val target = blurTarget ?: currentBlurTarget
+                            ?: findBlurTarget(composeView.rootView, blurView)
+                        if (target != null) {
+                            blurHolder.overlayColor = overlayColor
+                            if (blurHolder.configuredTarget === target) {
+                                blurView.setOverlayColor(overlayColor)
+                            } else if (blurHolder.scheduledTarget !== target) {
+                                blurHolder.scheduledTarget = target
+                                // Defer setupWith() via post so it runs after Compose's current
+                                // layout pass. Calling it synchronously here causes BlurView's
+                                // PreDrawBlurController.init() to invoke DecorView.draw() while
+                                // Compose's measureAndLayout is still on the stack, crashing with
+                                // "performMeasureAndLayout called during measure layout".
+                                blurView.post {
+                                    if (!blurView.isAttachedToWindow ||
+                                        blurHolder.scheduledTarget !== target
+                                    ) {
+                                        return@post
+                                    }
+                                    blurHolder.configuredTarget = target
+                                    blurView.background = null
+                                    blurView.setupWith(target)
+                                        .setFrameClearDrawable(blurView.rootView.background)
+                                        .setBlurRadius(BLUR_RADIUS)
+                                        .setOverlayColor(blurHolder.overlayColor ?: overlayColor)
+                                    blurView.invalidate()
+                                }
+                            }
+                        } else {
+                            blurHolder.scheduledTarget = null
+                            blurHolder.configuredTarget = null
+                            blurHolder.overlayColor = overlayColor
+                            blurView.setBackgroundColor(overlayColor)
                         }
+                    },
+                    onRelease = { blurView ->
+                        blurHolder.scheduledTarget = null
+                        blurHolder.configuredTarget = null
+                        blurHolder.overlayColor = null
+                        blurView.setBlurAutoUpdate(false)
                     },
                     modifier = Modifier.matchParentSize()
                 )
@@ -194,5 +250,27 @@ fun RowScope.HalcyonFloatingBottomBarItem(
             modifier = Modifier.size(dimensionResource(R.dimen.nest_bottom_bar_icon_size))
         )
     }
+}
+
+private fun findBlurTarget(root: View, excludeDescendant: View): BlurTarget? {
+    if (root is BlurTarget && !isAncestor(root, excludeDescendant)) {
+        return root
+    }
+    if (root is ViewGroup) {
+        for (i in 0 until root.childCount) {
+            val found = findBlurTarget(root.getChildAt(i), excludeDescendant)
+            if (found != null) return found
+        }
+    }
+    return null
+}
+
+private fun isAncestor(potentialAncestor: View, view: View): Boolean {
+    var parent = view.parent
+    while (parent != null) {
+        if (parent === potentialAncestor) return true
+        parent = parent.parent
+    }
+    return false
 }
 
