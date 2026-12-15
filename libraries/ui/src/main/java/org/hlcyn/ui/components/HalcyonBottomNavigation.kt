@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
@@ -66,7 +67,9 @@ private class BlurSetupHolder {
 private val LocalHalcyonBottomBarState = compositionLocalOf<HalcyonBottomBarState?> { null }
 val LocalBlurTarget = compositionLocalOf<BlurTarget?> { null }
 
-private const val BLUR_RADIUS = 20f
+private const val BLUR_RADIUS_DP = 12f
+private const val BLUR_SCALE_FACTOR = 1f
+private const val OVERLAY_ALPHA = 0.30f
 
 @Composable
 fun HalcyonFloatingBottomBar(
@@ -78,9 +81,9 @@ fun HalcyonFloatingBottomBar(
     val blurHolder = remember { BlurSetupHolder() }
     val currentBlurTarget = LocalBlurTarget.current
     val composeView = LocalView.current
-    // surfaceContainerHigh at ~50% alpha for a readable frosted-glass overlay
+    // surfaceContainerHigh at ~30% alpha for a readable frosted-glass overlay
     val overlayColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        .copy(alpha = 0.5f)
+        .copy(alpha = OVERLAY_ALPHA)
         .toArgb()
 
     CompositionLocalProvider(LocalHalcyonBottomBarState provides barState) {
@@ -128,9 +131,10 @@ fun HalcyonFloatingBottomBar(
                                     }
                                     blurHolder.configuredTarget = target
                                     blurView.background = null
-                                    blurView.setupWith(target)
+                                    val blurRadiusPx = BLUR_RADIUS_DP * blurView.resources.displayMetrics.density
+                                    blurView.setupWith(target, BLUR_SCALE_FACTOR, false)
                                         .setFrameClearDrawable(blurView.rootView.background)
-                                        .setBlurRadius(BLUR_RADIUS)
+                                        .setBlurRadius(blurRadiusPx)
                                         .setOverlayColor(blurHolder.overlayColor ?: overlayColor)
                                     blurView.invalidate()
                                 }
@@ -249,6 +253,49 @@ fun RowScope.HalcyonFloatingBottomBarItem(
             tint = contentColor,
             modifier = Modifier.size(dimensionResource(R.dimen.nest_bottom_bar_icon_size))
         )
+    }
+}
+
+@Composable
+fun HalcyonBlurTargetBox(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+    overlay: @Composable BoxScope.() -> Unit
+) {
+    val compositionContext = rememberCompositionContext()
+    var blurTarget by remember { mutableStateOf<BlurTarget?>(null) }
+    val currentContent by rememberUpdatedState(content)
+
+    Box(modifier = modifier) {
+        AndroidView(
+            modifier = Modifier.matchParentSize(),
+            factory = { context ->
+                BlurTarget(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    val composeView = ComposeView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setParentCompositionContext(compositionContext)
+                        setContent {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                currentContent()
+                            }
+                        }
+                    }
+                    addView(composeView)
+                    blurTarget = this
+                }
+            }
+        )
+
+        CompositionLocalProvider(LocalBlurTarget provides blurTarget) {
+            overlay()
+        }
     }
 }
 
